@@ -234,6 +234,8 @@ materials/models/weapons/w_umbrella2/w_umbrella_red.vmt
 materials/models/workshop/player/items/soldier/merc_bp/merc_bp.vmt
 materials/models/workshop/player/items/soldier/merc_bp/merc_bp.vtf
 materials/models/workshop/player/items/soldier/merc_bp/merc_bpn.vtf
+materials/tf2cc/of/hook/cable_grey.vmt
+materials/tf2cc/of/hook/cable_grey.vtf
 models/player/customclasses/civilian_new/civilian.dx80.vtx
 models/player/customclasses/civilian_new/civilian.dx90.vtx
 models/player/customclasses/civilian_new/civilian.mdl

@@ -87,7 +87,7 @@ Config file: `cfg/sourcemod/tf2cc_hook.cfg`
 | `tf2cc_eternal_hook_stun_time` | `3.0` | >= 0.1 | Longest stun (stun modes 1/2); it ends with the hook anyway. |
 | `tf2cc_eternal_hook_hold` | `0` | 0 .. 1 | 1 = letting go of right-click releases the hook (hold to reel); 0 = OF toggle. |
 | `tf2cc_eternal_hook_world` | `0` | 0 .. 1 | 1 = the hook also latches on the world and pulls straight in (grappling hook); 0 = OF: players only. |
-| `tf2cc_eternal_hook_beam` | `cable/cable.vmt` |  | Rope material (OF cable/cable_grey.vmt; stock HL2 cable here). |
+| `tf2cc_eternal_hook_beam` | `tf2cc/of/hook/cable_grey.vmt` |  | Rope material (OF's cable/cable_grey look: tf2cc/of/hook/cable_grey.vmt, shipped). |
 | `tf2cc_eternal_hook_beam_width` | `1.5` | >= 0.1 | Rope width (OF 1). |
 | `tf2cc_eternal_hook_hud` | `1` | 0 .. 1 | Show the hook's cooldown while the Eternal Shotgun is out (OF's 'Hook' meter). |
 | `tf2cc_eternal_hook_debug` | `0` | 0 .. 2 | Log hook events to the server console (2: also logs/tf2cc_hookprobe.log). |

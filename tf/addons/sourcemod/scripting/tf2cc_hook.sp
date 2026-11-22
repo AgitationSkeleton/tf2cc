@@ -94,6 +94,18 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	return APLRes_Success;
 }
 
+/* The rope (batch 18, user 2026-11-18: "the meathook grappling hook doesnt have a visible line drawn
+ * from it"). OF's CTFEternalShotgun::DrawBeam is a CBeam with cable/cable_grey.vmt (the "Cable" shader,
+ * OF's grey_gradient texture), width 1, from the hook to the gun's "muzzle" attachment. Until now this
+ * plugin drew HL2's cable/cable.vmt: a "Cable"-shader material whose texture is cable\black with
+ * $MaxLight 0, i.e. a black 1.5-unit line, drawn as a temp-entity beam only every 0.05 s. The rope is
+ * now OF's grey gradient texture under an UnlitGeneric material (a plain beam material; the Cable
+ * shader is meant for rope geometry), shipped at materials/tf2cc/of/hook/, redrawn every tick to
+ * everyone (the wielder included) from the gun point to the hook. */
+#define ROPE_MATERIAL "tf2cc/of/hook/cable_grey.vmt"
+#define ROPE_TEXTURE "materials/tf2cc/of/hook/cable_grey.vtf"
+#define ROPE_OLD_DEFAULT "cable/cable.vmt"
+
 public void OnPluginStart()
 {
 	g_cvEnable = CreateConVar("tf2cc_eternal_hook_enable", "1", "Eternal Shotgun: alt-fire meat hook (OF).", _, true, 0.0, true, 1.0);
@@ -110,7 +122,7 @@ public void OnPluginStart()
 	g_cvStunTime = CreateConVar("tf2cc_eternal_hook_stun_time", "3.0", "Longest stun (stun modes 1/2); it ends with the hook anyway.", _, true, 0.1);
 	g_cvHold = CreateConVar("tf2cc_eternal_hook_hold", "0", "1 = letting go of right-click releases the hook (hold to reel); 0 = OF toggle.", _, true, 0.0, true, 1.0);
 	g_cvWorld = CreateConVar("tf2cc_eternal_hook_world", "0", "1 = the hook also latches on the world and pulls straight in (grappling hook); 0 = OF: players only.", _, true, 0.0, true, 1.0);
-	g_cvBeam = CreateConVar("tf2cc_eternal_hook_beam", "cable/cable.vmt", "Rope material (OF cable/cable_grey.vmt; stock HL2 cable here).");
+	g_cvBeam = CreateConVar("tf2cc_eternal_hook_beam", ROPE_MATERIAL, "Rope material (OF's cable/cable_grey look: tf2cc/of/hook/cable_grey.vmt, shipped).");
 	g_cvBeamWidth = CreateConVar("tf2cc_eternal_hook_beam_width", "1.5", "Rope width (OF 1).", _, true, 0.1);
 	g_cvHud = CreateConVar("tf2cc_eternal_hook_hud", "1", "Show the hook's cooldown while the Eternal Shotgun is out (OF's 'Hook' meter).", _, true, 0.0, true, 1.0);
 	g_cvDebug = CreateConVar("tf2cc_eternal_hook_debug", "0", "Log hook events to the server console (2: also logs/tf2cc_hookprobe.log).", _, true, 0.0, true, 2.0);
@@ -137,8 +149,15 @@ public void OnMapStart()
 	PrecacheSound(LATCH_SOUND, true);
 	char beam[PLATFORM_MAX_PATH];
 	g_cvBeam.GetString(beam, sizeof(beam));
+	if (StrEqual(beam, ROPE_OLD_DEFAULT, false) || !beam[0])
+		strcopy(beam, sizeof(beam), ROPE_MATERIAL);      // the old default in an auto-written cfg
 	Format(beam, sizeof(beam), "materials/%s", beam);
 	g_iBeamModel = PrecacheModel(beam, true);
+	if (StrEqual(beam, "materials/" ... ROPE_MATERIAL, false) && FileExists(beam, true))
+	{
+		AddFileToDownloadsTable(beam);
+		AddFileToDownloadsTable(ROPE_TEXTURE);
+	}
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iState[i] = STATE_NONE;
@@ -394,7 +413,7 @@ public void OnGameFrame()
 			Fly(c, now, dt);
 		if (g_iState[c] != STATE_NONE && now >= g_flNextBeam[c])
 		{
-			g_flNextBeam[c] = now + 0.05;
+			g_flNextBeam[c] = now;          // every tick (the beam lives 0.06 s)
 			DrawRope(c);
 		}
 	}
@@ -476,7 +495,7 @@ void DrawRope(int c)
 	else
 		end = g_vHook[c];
 	float w = g_cvBeamWidth.FloatValue;
-	TE_SetupBeamPoints(start, end, g_iBeamModel, 0, 0, 0, 0.1, w, w, 0, 0.0, {255, 255, 255, 255}, 0);
+	TE_SetupBeamPoints(start, end, g_iBeamModel, 0, 0, 0, 0.06, w, w, 0, 0.0, {255, 255, 255, 255}, 0);
 	TE_SendToAll();
 }
 

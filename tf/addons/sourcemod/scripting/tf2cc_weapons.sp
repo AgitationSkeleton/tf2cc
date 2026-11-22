@@ -3003,14 +3003,35 @@ public Action Listener_Inspect(int client, const char[] command, int argc)
 
 /** The TF2 client sends its inspect key as a KeyValues message ("+inspect_server", see
  *  tf_hud_inspectpanel.cpp InspectDown), not as a "+inspect" command, so Listener_Inspect
- *  never sees it. Swap here; the game still gets the message (inspect anim, target inspect). */
+ *  never sees it. On live TF2 (measured 2026-11-22 with a probe) SourceMod reads the section
+ *  names of these messages as garbage ("litGeneric" / "" for +/-inspect_server), so the name
+ *  never matched and the inspect pickup never worked. The game's own handling is reliable:
+ *  CTFPlayer::InspectButtonPressed sets the networked m_flInspectTime to the current time
+ *  (InspectButtonReleased sets 0), so after the game has handled any KeyValues message, a new
+ *  non-zero m_flInspectTime is an inspect press. The name test stays for when SourceMod reads it. */
+float g_flSeenInspect[MAXPLAYERS + 1];
+
 public Action OnClientCommandKeyValues(int client, KeyValues kv)
 {
 	char name[32];
 	kv.GetSectionName(name, sizeof(name));
 	if (StrEqual(name, "+inspect_server", false) && TF2CC_IsValidClient(client) && TF2CC_GetRole(client) != TF2CC_ROLE_NONE)
+	{
+		g_flSeenInspect[client] = GetGameTime();     // handled here; the post hook won't repeat it
 		TrySwapNearby(client);
+	}
 	return Plugin_Continue;
+}
+
+public void OnClientCommandKeyValues_Post(int client, KeyValues kv)
+{
+	if (!TF2CC_IsValidClient(client) || TF2CC_GetRole(client) == TF2CC_ROLE_NONE || !HasEntProp(client, Prop_Send, "m_flInspectTime"))
+		return;
+	float t = GetEntPropFloat(client, Prop_Send, "m_flInspectTime");
+	if (t <= 0.0 || t == g_flSeenInspect[client] || GetGameTime() - g_flSeenInspect[client] < 0.05)
+		return;
+	g_flSeenInspect[client] = t;
+	TrySwapNearby(client);
 }
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)

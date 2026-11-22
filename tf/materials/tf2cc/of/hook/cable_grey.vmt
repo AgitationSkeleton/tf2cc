@@ -1,0 +1,7 @@
+"UnlitGeneric"
+{
+	// tf2cc: the Eternal Shotgun meat hook rope (Open Fortress cable/cable_grey look: OF grey_gradient)
+	"$basetexture"	"tf2cc/of/hook/cable_grey"
+	"$vertexcolor"	1
+	"$nocull"	1
+}
