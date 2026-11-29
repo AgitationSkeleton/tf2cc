@@ -249,6 +249,8 @@ public void OnPluginStart()
 	g_cvCsMeterY = CreateConVar("tf2cc_chainsaw_charge_meter_y", "0.86", "Chainsaw charge meter Y (0-1).");
 	CreateTimer(0.1, Timer_ChainsawMeter, _, TIMER_REPEAT);
 	PhlogInit();
+	EurekaInit();
+	SniperRageInit();
 	AddTempEntHook("TFExplosion", TE_TFExplosion);
 	AutoExecConfig(true, "tf2cc_specials");
 	CreateTimer(0.5, Timer_Infection, _, TIMER_REPEAT);
@@ -839,6 +841,7 @@ public void Event_Spawn(Event event, const char[] name, bool dontBroadcast)
 		RemoveBackpack(client);
 		g_bHoarder[client] = false;
 		ChainsawReset(client);
+		EurekaReset(client);
 		g_bQuadOff[client] = false;   // a new life starts homing (OF constructor m_bHoming = true)
 		g_iQuadShots[client] = 0;
 		g_iQuadWeapon[client] = 0;
@@ -2524,6 +2527,268 @@ void GatlingStop(int client, int weapon, bool winddown)
 }
 
 /* ========================================================================= */
+/* Eureka Effect (alt_fire_teleport_to_spawn) on a role player               */
+/*  The client side is class-independent: CTFWrench::ItemPostFrame opens    */
+/*  the teleport menu on reload for any owner, and the menu sends            */
+/*  "eureka_teleport <target>". The server side is Engineer-only:            */
+/*  CTFPlayer::ClientCommand runs the teleport taunt only when               */
+/*  IsPlayerClass(TF_CLASS_ENGINEER), and the teleport itself is armed by    */
+/*  the Engineer's taunt_drg_melee scene (Taunt TAUNT_SPECIAL). For class 10 */
+/*  the pick was silently dropped, and the taunt key did nothing special.    */
+/*  Emulated: the menu pick plays the role's eureka_taunt (roles.cfg,        */
+/*  default the Merc melee taunt), the taunt key with the wrench out uses    */
+/*  tf2cc's normal taunt; when the taunt ends: white flash, teleport         */
+/*  particles + Building_Teleporter.Send, the intel is dropped, and the      */
+/*  player lands on an enabled spawn of his team (CTFPlayer::...             */
+/*  TeleportHome path; a Merc owns no teleporter exit, so always "home").    */
+/* ========================================================================= */
+
+ConVar g_cvEureka;
+bool g_bEurekaPending[MAXPLAYERS + 1];      // teleport when the current taunt ends
+bool g_bEurekaSawTaunt[MAXPLAYERS + 1];
+float g_flEurekaDeadline[MAXPLAYERS + 1];
+
+void EurekaInit()
+{
+	g_cvEureka = CreateConVar("tf2cc_eureka", "1", "Eureka Effect for role players: the teleport menu pick / taunt teleports to spawn like the Engineer's (stock code is Engineer-only).", _, true, 0.0, true, 1.0);
+	AddCommandListener(Listener_EurekaTeleport, "eureka_teleport");
+	AddCommandListener(Listener_EurekaTaunt, "taunt");
+	AddCommandListener(Listener_EurekaTaunt, "+taunt");
+}
+
+void EurekaReset(int client)
+{
+	g_bEurekaPending[client] = false;
+	g_bEurekaSawTaunt[client] = false;
+}
+
+/** A role player (not a real Engineer) with an alt_fire_teleport_to_spawn wrench out, or -1. */
+int EurekaWeapon(int client)
+{
+	if (!g_cvEureka.BoolValue || client < 1 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client)
+		|| TF2CC_GetRole(client) == TF2CC_ROLE_NONE || TF2_GetPlayerClass(client) == TFClass_Engineer
+		|| !LibraryExists("tf2attributes"))
+		return -1;
+	int w = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (w <= MaxClients || !IsValidEntity(w))
+		return -1;
+	return TF2Attrib_HookValueInt(0, "alt_fire_teleport_to_spawn", w) ? w : -1;
+}
+
+/** Stock refusals (ClientCommand "eureka_teleport"): karts, Helltower hell. */
+bool EurekaBlocked(int client)
+{
+	if (TF2_IsPlayerInCondition(client, TFCond_HalloweenKart))
+		return true;
+	return g_bEurekaPending[client];
+}
+
+public Action Listener_EurekaTeleport(int client, const char[] command, int argc)
+{
+	if (EurekaWeapon(client) < 0)
+		return Plugin_Continue;                 // a real Engineer: the game handles it
+	if (EurekaBlocked(client) || !LibraryExists("tf2cc_taunts") || TF2CC_IsTaunting(client))
+		return Plugin_Handled;
+	char spec[96], p[3][48];
+	if (!TF2CC_GetRoleString(TF2CC_GetRole(client), "eureka_taunt", spec, sizeof(spec)) || !spec[0])
+		strcopy(spec, sizeof(spec), "taunt03:1.83");
+	ExplodeString(spec, ":", p, sizeof(p), sizeof(p[]));
+	float dur = p[1][0] ? StringToFloat(p[1]) : 1.83;
+	if (!TF2CC_PlayTaunt(client, p[0], dur))
+		return Plugin_Handled;                  // not allowed to taunt now: the stock taunt fails the same way
+	if (p[2][0] && LibraryExists("tf2cc_voice"))
+		TF2CC_Speak(client, p[2], true);
+	EurekaArm(client, dur);
+	return Plugin_Handled;
+}
+
+/** The taunt key with the Eureka out: tf2cc_taunts plays the taunt, the teleport follows it. */
+public Action Listener_EurekaTaunt(int client, const char[] command, int argc)
+{
+	if (EurekaWeapon(client) >= 0 && !EurekaBlocked(client) && !(LibraryExists("tf2cc_taunts") && TF2CC_IsTaunting(client)))
+		EurekaArm(client, 0.0);
+	return Plugin_Continue;                     // never blocks tf2cc_taunts' own taunt
+}
+
+void EurekaArm(int client, float dur)
+{
+	g_bEurekaPending[client] = true;
+	g_bEurekaSawTaunt[client] = dur > 0.0;
+	g_flEurekaDeadline[client] = GetGameTime() + (dur > 0.0 ? dur + 2.0 : 1.0);
+	CreateTimer(0.1, Timer_Eureka, GetClientUserId(client), TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_Eureka(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (!client || !g_bEurekaPending[client] || !IsPlayerAlive(client))
+	{
+		if (client)
+			EurekaReset(client);
+		return Plugin_Stop;
+	}
+	bool taunting = LibraryExists("tf2cc_taunts") && TF2CC_IsTaunting(client);
+	if (taunting)
+	{
+		g_bEurekaSawTaunt[client] = true;
+		return Plugin_Continue;
+	}
+	if (!g_bEurekaSawTaunt[client])
+	{
+		// the taunt key started no taunt (in the air, ...): like the stock taunt, no teleport
+		if (GetGameTime() > g_flEurekaDeadline[client])
+		{
+			EurekaReset(client);
+			return Plugin_Stop;
+		}
+		return Plugin_Continue;
+	}
+	EurekaReset(client);
+	EurekaTeleportHome(client);
+	return Plugin_Stop;
+}
+
+void EurekaTeleportHome(int client)
+{
+	int team = GetClientTeam(client);
+	float from[3], to[3], ang[3];
+	GetClientAbsOrigin(client, from);
+	if (!EurekaSpawnSpot(client, team, to, ang))
+		return;
+	// cover the end of the taunt with a flash (UTIL_ScreenFade 0.25/0.25, FFADE_IN)
+	ScreenFlash(client);
+	// drop the intel (DropFlag); powerup runes are Mannpower-only and drop with the flag command too
+	if (GetEntPropEnt(client, Prop_Send, "m_hItem") > MaxClients)
+		FakeClientCommandEx(client, "dropitem");
+	EmitGameSoundToAll("Building_Teleporter.Send", client, _, _, from);
+	EurekaParticle(team == 2 ? "teleported_red" : "teleported_blue", from);
+	float zero[3];
+	TeleportEntity(client, to, ang, zero);
+	EurekaParticle(team == 2 ? "teleported_red" : "teleported_blue", to);
+	EmitGameSoundToAll("Building_Teleporter.Receive", client, _, _, to);
+}
+
+/** A random enabled info_player_teamspawn of the player's team (TFGameRules::GetPlayerSpawnSpot). */
+bool EurekaSpawnSpot(int client, int team, float pos[3], float ang[3])
+{
+	int list[256], n;
+	int e = -1;
+	while ((e = FindEntityByClassname(e, "info_player_teamspawn")) != -1 && n < sizeof(list))
+	{
+		if (GetEntProp(e, Prop_Data, "m_bDisabled"))
+			continue;
+		int t = GetEntProp(e, Prop_Send, "m_iTeamNum");
+		if (t != team && t != 0)
+			continue;
+		list[n++] = e;
+	}
+	for (int tries = 0; tries < 8 && n > 0; tries++)
+	{
+		int s = list[GetRandomInt(0, n - 1)];
+		GetEntPropVector(s, Prop_Data, "m_vecAbsOrigin", pos);
+		GetEntPropVector(s, Prop_Data, "m_angAbsRotation", ang);
+		// a spawn someone stands on would stick both players: try another
+		float mins[3], maxs[3];
+		GetClientMins(client, mins);
+		GetClientMaxs(client, maxs);
+		TR_TraceHullFilter(pos, pos, mins, maxs, MASK_PLAYERSOLID, Trace_EurekaOthers, client);
+		if (!TR_DidHit())
+			return true;
+	}
+	return n > 0;
+}
+
+public bool Trace_EurekaOthers(int entity, int mask, int self)
+{
+	return entity != self;
+}
+
+void ScreenFlash(int client)
+{
+	Handle msg = StartMessageOne("Fade", client, USERMSG_RELIABLE);
+	if (msg == null)
+		return;
+	if (GetUserMessageType() == UM_Protobuf)
+	{
+		Protobuf pb = UserMessageToProtobuf(msg);
+		pb.SetInt("duration", 128);           // 0.25 s in 1/512 s units
+		pb.SetInt("hold_time", 128);
+		pb.SetInt("flags", 0x0001);           // FFADE_IN
+		int c[4] = { 255, 255, 255, 255 };
+		pb.SetColor("clr", c);
+	}
+	else
+	{
+		BfWrite bf = UserMessageToBfWrite(msg);
+		bf.WriteShort(128);
+		bf.WriteShort(128);
+		bf.WriteShort(0x0001);
+		bf.WriteByte(255);
+		bf.WriteByte(255);
+		bf.WriteByte(255);
+		bf.WriteByte(255);
+	}
+	EndMessage();
+}
+
+void EurekaParticle(const char[] name, const float pos[3])
+{
+	int p = CreateEntityByName("info_particle_system");
+	if (p == -1)
+		return;
+	DispatchKeyValue(p, "effect_name", name);
+	TeleportEntity(p, pos, NULL_VECTOR, NULL_VECTOR);
+	DispatchSpawn(p);
+	ActivateEntity(p);
+	AcceptEntityInput(p, "Start");
+	SetVariantString("OnUser1 !self:Kill::2.0:1");
+	AcceptEntityInput(p, "AddOutput");
+	AcceptEntityInput(p, "FireUser1");
+}
+
+/* ========================================================================= */
+/* Hitman's Heatmaker focus (rage_on_kill / rage_on_assists) on a role player */
+/*  CTFPlayer::Event_KillerOfOther adds rage_on_kill and TFGameRules         */
+/*  (assists) adds rage_on_assists only when IsPlayerClass(TF_CLASS_SNIPER): */
+/*  class 10 never fills the meter. Everything else is class-independent:    */
+/*  CTFSniperRifle::ItemPostFrame activates the buff on reload when the      */
+/*  meter is above 1 (ActivateRageBuff, set_buff_type 6), the game drains it */
+/*  and the charge rate uses TF_COND_SNIPERCHARGE_RAGE_BUFF (x1.25).          */
+/*  Emulated: the same attribute hooks on the same player, ModifyRage        */
+/*  (meter clamped to 0..100) for kills and assists of a role player.        */
+/*  The meter is shown by tf2cc_hud ("Rage: n%").                             */
+/* ========================================================================= */
+
+ConVar g_cvSniperRage;
+
+void SniperRageInit()
+{
+	g_cvSniperRage = CreateConVar("tf2cc_sniper_rage", "1", "Hitman's Heatmaker focus for role players: kills and assists fill the rage meter like a Sniper's (stock code is Sniper-only).", _, true, 0.0, true, 1.0);
+	HookEvent("player_death", Event_SniperRage);
+}
+
+public void Event_SniperRage(Event event, const char[] name, bool dontBroadcast)
+{
+	if (!g_cvSniperRage.BoolValue || !LibraryExists("tf2attributes") || (event.GetInt("death_flags") & 32))
+		return;                                 // feign deaths (Dead Ringer) give no rage
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	SniperRageGain(GetClientOfUserId(event.GetInt("attacker")), victim, "rage_on_kill");
+	SniperRageGain(GetClientOfUserId(event.GetInt("assister")), victim, "rage_on_assists");
+}
+
+void SniperRageGain(int client, int victim, const char[] attr)
+{
+	if (client < 1 || client == victim || !IsClientInGame(client) || TF2CC_GetRole(client) == TF2CC_ROLE_NONE
+		|| TF2_GetPlayerClass(client) == TFClass_Sniper)
+		return;
+	float gain = TF2Attrib_HookValueFloat(0.0, attr, client);
+	if (gain == 0.0)
+		return;
+	float rage = GetEntPropFloat(client, Prop_Send, "m_flRageMeter") + gain;
+	SetEntPropFloat(client, Prop_Send, "m_flRageMeter", rage < 0.0 ? 0.0 : (rage > 100.0 ? 100.0 : rage));
+}
+
+/* ========================================================================= */
 /* Phlogistinator (stock item 594) on a role player                          */
 /*  The rage system itself is class-independent (CTFPlayerShared::          */
 /*  UpdateRageBuffsAndRage drains m_flRageMeter for any class while          */
@@ -2574,6 +2839,7 @@ public void OnClientPutInServer(int client)
 {
 	SDKHook(client, SDKHook_OnTakeDamageAlivePost, Hook_PhlogDamage);
 	PhlogReset(client);
+	EurekaReset(client);
 }
 
 void PhlogReset(int client)

@@ -819,6 +819,9 @@ void LoadWeapons()
 			w.slot = SlotFromName(slot);
 			kv.GetString("classname", w.classname, sizeof(w.classname));
 			w.itemdef = kv.GetNum("itemdef", -1);
+			// A Mercenary revolver is his PRIMARY (RevolverIsPrimary): its weapon script bucket is 0
+			if (RevolverIsPrimary(w.classname) && StrContains(w.roles, "civilian", false) == -1)
+				w.slot = SLOT_PRIMARY;
 			char fam[16];
 			kv.GetString("arms_family", fam, sizeof(fam));
 			w.family = ClassFromName(fam);
@@ -1216,9 +1219,25 @@ void TranslateItemClass(const char[] itemClass, int cls, char[] out, int maxlen)
 	}
 }
 
+/**
+ * Revolvers (stock Spy revolvers and tf2cc's Magnum) are the Mercenary's PRIMARY (user
+ * 2026-11-28). tf_weapon_revolver's weapon script is bucket 0 (Spy has no primary) and live TF2
+ * takes the client's slot key from that script only (CBaseCombatWeapon::GetSlot = iSlot): in the
+ * secondary slot it shared key 1 with his primary and key 2 stayed empty. There is no secondary-
+ * bucket revolver entity in TF2 (tf_weapon_revolver_secondary is listed in
+ * TranslateWeaponEntForClass but never linked), so the revolver keeps its own behaviour
+ * (Ambassador headshots, accuracy) and moves to the slot whose key it already uses.
+ */
+bool RevolverIsPrimary(const char[] classname)
+{
+	return StrEqual(classname, "tf_weapon_revolver", false);
+}
+
 /** Map a stock item_slot to the Mercenary's three combat slots. */
 int MercSlotForStockItem(SchemaItem it)
 {
+	if (RevolverIsPrimary(it.itemClass))
+		return SLOT_PRIMARY;
 	// Merc's shotgun is a secondary: the Engineer-only shotguns (primary for
 	// him) are granted as the Soldier's secondary shotgun (GiveStockItem).
 	if (StrEqual(it.itemClass, "tf_weapon_shotgun_primary") || StrEqual(it.itemClass, "tf_weapon_shotgun"))

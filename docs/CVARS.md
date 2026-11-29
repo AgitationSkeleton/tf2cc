@@ -204,6 +204,8 @@ Config file: `cfg/sourcemod/tf2cc_specials.cfg`
 | `tf2cc_chainsaw_charge_meter` | `1` | 0 .. 1 | Show the chainsaw charge meter (recharge / ready / charging) while the chainsaw is out. |
 | `tf2cc_chainsaw_charge_meter_x` | `0.73` |  | Chainsaw charge meter X (0-1, -1 = centre); same spot as the umbrella boost meter. |
 | `tf2cc_chainsaw_charge_meter_y` | `0.86` |  | Chainsaw charge meter Y (0-1). |
+| `tf2cc_eureka` | `1` | 0 .. 1 | Eureka Effect for role players: the teleport menu pick / taunt teleports to spawn like the Engineer's (stock code is Engineer-only). |
+| `tf2cc_sniper_rage` | `1` | 0 .. 1 | Hitman's Heatmaker focus for role players: kills and assists fill the rage meter like a Sniper's (stock code is Sniper-only). |
 | `tf2cc_phlog` | `1` | 0 .. 1 | Phlogistinator Mmmph for role players: burn damage fills the rage meter and alt-fire at 100% activates it (stock Pyro values). |
 | `tf2cc_phlog_meter` | `1` | 0 .. 1 | Show the Mmmph meter to role players who carry the Phlogistinator. |
 | `tf2cc_phlog_meter_x` | `0.73` |  | Mmmph meter X (0-1, -1 = centre); same spot as the chainsaw / umbrella meters. |

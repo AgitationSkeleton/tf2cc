@@ -2,6 +2,21 @@
 
 Server-side changes that matter to server owners and players. Newest first.
 
+## 2026-11-28
+
+- **Eureka Effect for the Mercenary:** picking a destination in the teleport menu (reload)
+  now works: he plays a taunt (`eureka_taunt` in roles.cfg, default his melee taunt) and
+  teleports to his team's spawn with the stock flash, particles and sounds, dropping the intel.
+  Taunting with the Eureka Effect out does the same. Stock code only allows this for the
+  Engineer (`tf2cc_eureka`).
+- **Hitman's Heatmaker for the Mercenary:** kills and assists now fill the focus meter like a
+  Sniper's (stock code only does this for the Sniper); reload activates focus as usual
+  (`tf2cc_sniper_rage`).
+- **Revolvers are the Mercenary's primary weapon** (Spy revolvers he picks up and the Magnum
+  Revolver). A revolver's weapon script puts it on slot key 1 (Spy has no primary), so as a
+  secondary it shared key 1 with his primary and left key 2 empty. Revolvers keep all their
+  own behaviour; the Civilian's Backup Plan stays a secondary.
+
 ## 2026-11-18
 
 - **Saw Ballista** rebuilt as Open Fortress has it (new plugin `tf2cc_saw`): it now rides on the
